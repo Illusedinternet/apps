@@ -12,6 +12,13 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.*
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.pager.PagerState
+import androidx.compose.ui.draw.clip
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -58,6 +65,7 @@ fun Viewer(
     list: List<Media>,
     startId: Long,
     active: Boolean,
+    slideshow: Boolean,
     onClose: () -> Unit,
     onEditor: (Editor) -> Unit,
 ) {
@@ -67,19 +75,33 @@ fun Viewer(
     var chrome by remember { mutableStateOf(true) }
     var zoomed by remember { mutableStateOf(false) }
     var chooser by remember { mutableStateOf(false) }
+    var info by remember { mutableStateOf(false) }
     val screen = rememberLayerBackdrop()
     val content = rememberLayerBackdrop()
     val video = rememberVideoState(current.takeIf { it.isVideo }, active && !chooser)
     val inPip = rememberPipMode()
 
     val systemAction = rememberLauncherForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) {}
-    val date = remember { SimpleDateFormat("d MMMM yyyy, HH:mm", Locale("ru")) }
+    val day = remember { SimpleDateFormat("d MMMM yyyy", Locale("ru")) }
+    val time = remember { SimpleDateFormat("HH:mm", Locale("ru")) }
+    // Как в айфоне: с панелями фон цвета темы, без них и под видео чёрный.
+    val background by animateColorAsState(if (chrome && !current.isVideo) screenColor() else Color.Black, label = "bg")
 
-    LaunchedEffect(pager.currentPage) { zoomed = false; chrome = true }
+    LaunchedEffect(slideshow, chooser) {
+        if (slideshow && !chooser) {
+            chrome = false
+            while (pager.currentPage < list.lastIndex) {
+                delay(3000)
+                pager.animateScrollToPage(pager.currentPage + 1)
+            }
+        }
+    }
+
+    LaunchedEffect(pager.currentPage) { zoomed = false; if (!slideshow) chrome = true }
 
     Box(Modifier.fillMaxSize()) {
         Box(Modifier.fillMaxSize().layerBackdrop(screen)) {
-            Box(Modifier.fillMaxSize().layerBackdrop(content).background(Color.Black)) {
+            Box(Modifier.fillMaxSize().layerBackdrop(content).background(background)) {
                 HorizontalPager(pager, Modifier.fillMaxSize(), userScrollEnabled = !zoomed, key = { list[it].id }) { page ->
                     val item = list[page]
                     if (item.isVideo) {
@@ -108,18 +130,23 @@ fun Viewer(
             if (!inPip) {
                 if (current.isVideo) VideoControls(content, video, chrome) { chrome = it }
 
+                val ink = contentColor(current.isVideo)
                 AnimatedVisibility(chrome && !video.scrubbing, Modifier.align(Alignment.TopCenter), fadeIn(), fadeOut()) {
                     Row(
                         Modifier.fillMaxWidth().statusBarsPadding().padding(14.dp, 8.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        GlassIcon(content, Icons.Back, "Назад", onMedia = true, onClick = onClose)
+                        GlassIcon(content, Icons.Back, "Назад", onMedia = current.isVideo, onClick = onClose)
                         Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
-                            Box(Modifier.glass(content, onMedia = true).padding(14.dp, 8.dp)) {
-                                Label(date.format(Date(current.dateMs)), size = 13.sp, color = Color.White)
+                            Column(
+                                Modifier.glass(content, onMedia = current.isVideo).padding(22.dp, 5.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                            ) {
+                                Label(day.format(Date(current.dateMs)), size = 14.sp, color = ink, weight = FontWeight.SemiBold)
+                                Label(time.format(Date(current.dateMs)), size = 11.sp, color = ink.copy(alpha = 0.65f))
                             }
                         }
-                        Spacer(Modifier.width(46.dp))
+                        GlassIcon(content, Icons.More, "Сведения", onMedia = current.isVideo) { info = true }
                     }
                 }
 
@@ -127,33 +154,44 @@ fun Viewer(
                     chrome && !video.scrubbing, Modifier.align(Alignment.BottomCenter),
                     fadeIn() + slideInVertically { it / 2 }, fadeOut() + slideOutVertically { it / 2 },
                 ) {
-                    Row(
-                        Modifier.fillMaxWidth().navigationBarsPadding().padding(20.dp, 10.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                    ) {
-                        GlassIcon(content, Icons.Share, "Поделиться", size = 52.dp, onMedia = true) {
-                            share(context, current)
-                        }
-                        GlassIcon(
-                            content, if (current.favorite) Icons.HeartFull else Icons.Heart, "В избранное",
-                            size = 52.dp, onMedia = true,
-                            color = if (current.favorite) Color(0xFFFF375F) else Color.White,
+                    Column(Modifier.fillMaxWidth().navigationBarsPadding()) {
+                        if (!current.isVideo && list.size > 1) Filmstrip(list, pager)
+                        Row(
+                            Modifier.fillMaxWidth().padding(20.dp, 10.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            val request = MediaStore.createFavoriteRequest(context.contentResolver, listOf(current.uri), !current.favorite)
-                            systemAction.launch(IntentSenderRequest.Builder(request.intentSender).build())
-                        }
-                        GlassIcon(content, Icons.Pencil, "Редактировать", size = 52.dp, onMedia = true) {
-                            video.player.pause()
-                            chooser = true
-                        }
-                        GlassIcon(content, Icons.Trash, "В корзину", size = 52.dp, onMedia = true) {
-                            val request = MediaStore.createTrashRequest(context.contentResolver, listOf(current.uri), true)
-                            systemAction.launch(IntentSenderRequest.Builder(request.intentSender).build())
+                            GlassIcon(content, Icons.Share, "Поделиться", size = 50.dp, onMedia = current.isVideo) {
+                                share(context, listOf(current))
+                            }
+                            Row(
+                                Modifier.glass(content, onMedia = current.isVideo).height(50.dp).padding(horizontal = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                BarKey(
+                                    if (current.favorite) Icons.HeartFull else Icons.Heart, "В избранное",
+                                    if (current.favorite) Color(0xFFFF375F) else ink,
+                                ) {
+                                    val request = MediaStore.createFavoriteRequest(context.contentResolver, listOf(current.uri), !current.favorite)
+                                    systemAction.launch(IntentSenderRequest.Builder(request.intentSender).build())
+                                }
+                                BarKey(Icons.Info, "Сведения", ink) { info = true }
+                                BarKey(Icons.Pencil, "Редактировать", ink) {
+                                    video.player.pause()
+                                    chooser = true
+                                }
+                            }
+                            GlassIcon(content, Icons.Trash, "В корзину", size = 50.dp, onMedia = current.isVideo) {
+                                val request = MediaStore.createTrashRequest(context.contentResolver, listOf(current.uri), true)
+                                systemAction.launch(IntentSenderRequest.Builder(request.intentSender).build())
+                            }
                         }
                     }
                 }
             }
         }
+
+        if (info) InfoSheet(screen, current) { info = false }
 
         if (chooser) EditChooser(
             backdrop = screen,
@@ -242,15 +280,15 @@ private fun EditChooser(
     ) {
         Column(
             Modifier.navigationBarsPadding().padding(12.dp).fillMaxWidth()
-                .glass(backdrop, RoundedCornerShape(34.dp), onMedia = true)
+                .glass(backdrop, RoundedCornerShape(34.dp))
                 .pointerInput(Unit) { detectTapGestures {} }
                 .padding(18.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            Label("Открыть редактор", Modifier.fillMaxWidth(), 19.sp, Color.White, FontWeight.Bold, TextAlign.Center)
+            Label("Открыть редактор", Modifier.fillMaxWidth(), 19.sp, contentColor(), FontWeight.Bold, TextAlign.Center)
             Label(
                 "Каким редактором открыть ${if (media.isVideo) "это видео" else "это фото"}?",
-                Modifier.fillMaxWidth(), 14.sp, Color.White.copy(alpha = 0.7f), align = TextAlign.Center,
+                Modifier.fillMaxWidth(), 14.sp, contentColor().copy(alpha = 0.7f), align = TextAlign.Center,
             )
             EditRow(
                 Icons.Sliders, "Встроенный редактор",
@@ -274,23 +312,82 @@ private fun EditChooser(
 private fun EditRow(icon: ImageVector, title: String, subtitle: String?, onClick: () -> Unit) {
     Row(
         Modifier.fillMaxWidth()
-            .background(Color.White.copy(alpha = 0.10f), RoundedCornerShape(20.dp))
+            .background(contentColor().copy(alpha = 0.08f), RoundedCornerShape(20.dp))
             .clickable(onClick = onClick).padding(14.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Icon(icon, null, Color.White)
+        Icon(icon, null, contentColor())
         Column(Modifier.padding(start = 14.dp)) {
-            Label(title, color = Color.White, weight = FontWeight.SemiBold)
-            subtitle?.let { Label(it, size = 12.sp, color = Color.White.copy(alpha = 0.65f)) }
+            Label(title, weight = FontWeight.SemiBold)
+            subtitle?.let { Label(it, size = 12.sp, color = contentColor().copy(alpha = 0.65f)) }
         }
     }
 }
 
-private fun share(context: Context, media: Media) {
-    val send = Intent(Intent.ACTION_SEND).setType(media.mime)
-        .putExtra(Intent.EXTRA_STREAM, media.uri)
-        .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+fun share(context: Context, items: List<Media>) {
+    if (items.isEmpty()) return
+    val send = if (items.size == 1) {
+        Intent(Intent.ACTION_SEND).setType(items[0].mime).putExtra(Intent.EXTRA_STREAM, items[0].uri)
+    } else {
+        Intent(Intent.ACTION_SEND_MULTIPLE).setType("*/*")
+            .putParcelableArrayListExtra(Intent.EXTRA_STREAM, ArrayList(items.map { it.uri }))
+    }
+    send.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
     context.startActivity(Intent.createChooser(send, "Поделиться"))
+}
+
+@Composable
+private fun BarKey(icon: ImageVector, label: String, tint: Color, onClick: () -> Unit) {
+    Box(Modifier.size(50.dp).clickable(onClickLabel = label, onClick = onClick), contentAlignment = Alignment.Center) {
+        Icon(icon, label, tint, 23.dp)
+    }
+}
+
+/** Лента миниатюр над нижней панелью: текущий кадр шире остальных. */
+@Composable
+private fun Filmstrip(list: List<Media>, pager: PagerState) {
+    val state = rememberLazyListState(pager.currentPage)
+    val scope = rememberCoroutineScope()
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val side = (maxWidth - 40.dp) / 2
+        LaunchedEffect(pager.currentPage) { state.animateScrollToItem(pager.currentPage) }
+        LazyRow(
+            state = state, contentPadding = PaddingValues(horizontal = side),
+            horizontalArrangement = Arrangement.spacedBy(2.dp),
+        ) {
+            itemsIndexed(list, key = { _, m -> m.id }) { i, m ->
+                Thumb(
+                    m,
+                    Modifier.width(if (i == pager.currentPage) 40.dp else 24.dp).height(40.dp)
+                        .clip(RoundedCornerShape(5.dp))
+                        .clickable { scope.launch { pager.scrollToPage(i) } },
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun InfoSheet(backdrop: Backdrop, media: Media, onDismiss: () -> Unit) {
+    val date = remember { SimpleDateFormat("EEEE, d MMMM yyyy, HH:mm", Locale("ru")) }
+    androidx.activity.compose.BackHandler(onBack = onDismiss)
+    Box(
+        Modifier.fillMaxSize().pointerInput(Unit) { detectTapGestures { onDismiss() } },
+        contentAlignment = Alignment.BottomCenter,
+    ) {
+        Column(
+            Modifier.navigationBarsPadding().padding(12.dp).fillMaxWidth()
+                .glass(backdrop, RoundedCornerShape(34.dp))
+                .pointerInput(Unit) { detectTapGestures {} }
+                .padding(22.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Label(date.format(Date(media.dateMs)).replaceFirstChar(Char::uppercase), weight = FontWeight.SemiBold)
+            Label(media.name, size = 14.sp)
+            Label("${media.width} × ${media.height} · ${"%.1f".format(media.size / 1_048_576.0)} МБ", size = 14.sp)
+            Label("Альбом: ${media.bucket}", size = 14.sp)
+        }
+    }
 }
 
 private fun systemEdit(context: Context, media: Media, packageName: String?) {

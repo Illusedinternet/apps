@@ -1,6 +1,8 @@
 package com.liquid.gallery
 
 import android.Manifest
+import android.content.Context
+import android.content.res.Configuration
 import android.content.pm.PackageManager
 import android.database.ContentObserver
 import android.net.Uri
@@ -16,12 +18,15 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.core.content.ContextCompat
+import androidx.core.view.WindowCompat
 import com.liquid.gallery.data.Media
 import com.liquid.gallery.data.loadMedia
 import com.liquid.gallery.glass.screenColor
@@ -77,46 +82,67 @@ private fun App() {
         if (allowed) media = withContext(Dispatchers.IO) { loadMedia(context) }
     }
 
-    var tab by remember { mutableIntStateOf(0) }
-    var album by remember { mutableStateOf<Long?>(null) }
+    var openIds by remember { mutableStateOf<List<Long>>(emptyList()) }
     var openId by remember { mutableStateOf<Long?>(null) }
+    var slideshow by remember { mutableStateOf(false) }
     var editor by remember { mutableStateOf<Editor?>(null) }
+    var photosUnderStatus by remember { mutableStateOf(false) }
 
-    val shown = remember(media, tab, album) {
-        when {
-            tab == 2 -> media.filter { it.favorite }
-            tab == 1 && album != null -> media.filter { it.bucketId == album }
-            else -> media
+    val prefs = remember { context.getSharedPreferences("ui", Context.MODE_PRIVATE) }
+    var theme by remember { mutableStateOf(ThemeMode.entries[prefs.getInt("theme", 0).coerceIn(0, 2)]) }
+    // Подмена uiMode: isSystemInDarkTheme() во всех компонентах увидит выбранную тему.
+    val system = LocalConfiguration.current
+    val configuration = remember(system, theme) {
+        Configuration(system).apply {
+            if (theme != ThemeMode.System) {
+                val night = if (theme == ThemeMode.Dark) Configuration.UI_MODE_NIGHT_YES else Configuration.UI_MODE_NIGHT_NO
+                uiMode = uiMode and Configuration.UI_MODE_NIGHT_MASK.inv() or night
+            }
         }
     }
 
-    Box(Modifier.fillMaxSize().background(screenColor())) {
-        LibraryScreen(
-            media = media, shown = shown, allowed = allowed,
-            tab = { tab }, onTab = { tab = it; album = null },
-            album = album, onAlbum = { album = it },
-            onOpen = { openId = it.id },
-            onAsk = { ask.launch(permissions) },
-        )
-        val id = openId
-        if (id != null && shown.isNotEmpty()) {
-            Viewer(
-                list = shown, startId = id,
-                active = editor == null,
-                onClose = { openId = null },
-                onEditor = { editor = it },
-            )
-            BackHandler(editor == null) { openId = null }
+    CompositionLocalProvider(LocalConfiguration provides configuration) {
+        val dark = isSystemInDarkTheme()
+        val shown = remember(media, openIds) {
+            val byId = media.associateBy { it.id }
+            openIds.mapNotNull(byId::get)
         }
-        BackHandler(openId == null && album != null) { album = null }
+        val viewing = openId != null && shown.isNotEmpty()
+        val activity = context as ComponentActivity
+        SideEffect {
+            WindowCompat.getInsetsController(activity.window, activity.window.decorView).apply {
+                isAppearanceLightStatusBars = !dark && editor == null && (viewing || !photosUnderStatus)
+                isAppearanceLightNavigationBars = !dark && editor == null
+            }
+        }
 
-        editor?.let { e ->
-            val close = { editor = null }
-            BackHandler(onBack = close)
-            when (e) {
-                is Editor.Photo -> PhotoEditor(e.uri, close)
-                is Editor.Ai -> AiEditor(e.uri, e.videoFrameMs, close)
-                is Editor.Video -> VideoEditor(e.media, close)
+        Box(Modifier.fillMaxSize().background(screenColor())) {
+            LibraryScreen(
+                media = media, allowed = allowed, theme = theme,
+                onTheme = { theme = it; prefs.edit().putInt("theme", it.ordinal).apply() },
+                onOpen = { list, id, show -> openIds = list.map { it.id }; openId = id; slideshow = show },
+                onAsk = { ask.launch(permissions) },
+                onDarkStatus = { photosUnderStatus = it },
+            )
+            val id = openId
+            if (id != null && shown.isNotEmpty()) {
+                BackHandler(editor == null) { openId = null }
+                Viewer(
+                    list = shown, startId = id, slideshow = slideshow,
+                    active = editor == null,
+                    onClose = { openId = null },
+                    onEditor = { editor = it },
+                )
+            }
+
+            editor?.let { e ->
+                val close = { editor = null }
+                BackHandler(onBack = close)
+                when (e) {
+                    is Editor.Photo -> PhotoEditor(e.uri, close)
+                    is Editor.Ai -> AiEditor(e.uri, e.videoFrameMs, close)
+                    is Editor.Video -> VideoEditor(e.media, close)
+                }
             }
         }
     }

@@ -53,15 +53,15 @@ fun Modifier.glass(
     val surface = when {
         tint != Color.Unspecified -> tint
         clear -> Color.Black.copy(alpha = 0.18f)
-        dark -> Color(0xFF1C1C1E).copy(alpha = if (Build.VERSION.SDK_INT >= 31) 0.45f else 0.85f)
-        else -> Color.White.copy(alpha = if (Build.VERSION.SDK_INT >= 31) 0.55f else 0.92f)
+        dark -> Color(0xFF1C1C1E).copy(alpha = if (Build.VERSION.SDK_INT >= 31) 0.36f else 0.85f)
+        else -> Color.White.copy(alpha = if (Build.VERSION.SDK_INT >= 31) 0.50f else 0.92f)
     }
     return drawBackdrop(
         backdrop = backdrop,
         shape = { shape },
         effects = {
             vibrancy()
-            blur((if (clear) 1.5f else 10f).dp.toPx())
+            blur((if (clear) 1.5f else 6f).dp.toPx())
             lens((if (clear) 18f else 16f).dp.toPx(), (if (clear) 36f else 28f).dp.toPx())
         },
         onDrawSurface = { drawRect(surface) },

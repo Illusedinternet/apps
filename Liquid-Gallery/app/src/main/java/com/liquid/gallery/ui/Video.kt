@@ -198,7 +198,7 @@ fun BoxScope.VideoControls(backdrop: Backdrop, state: VideoState, visible: Boole
     // Полоса остаётся на экране, пока её тянут.
     AnimatedVisibility(
         visible || state.scrubbing,
-        Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(start = 14.dp, end = 14.dp, bottom = 84.dp),
+        Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(start = 14.dp, end = 14.dp, bottom = 82.dp),
         gather, melt,
     ) {
         Scrubber(backdrop, state)

@@ -22,12 +22,16 @@ data class Media(
     val bucketId: Long,
     val bucket: String,
     val favorite: Boolean,
+    val name: String,
+    val size: Long,
+    val width: Int,
+    val height: Int,
 )
 
 fun loadMedia(context: Context): List<Media> {
     val columns = arrayOf(
         "_id", "media_type", "date_added", "datetaken", "duration",
-        "bucket_id", "bucket_display_name", "is_favorite", "mime_type",
+        "bucket_id", "bucket_display_name", "is_favorite", "mime_type", "_display_name", "_size", "width", "height",
     )
     val result = ArrayList<Media>()
     context.contentResolver.query(
@@ -50,6 +54,10 @@ fun loadMedia(context: Context): List<Media> {
                 bucketId = c.getLong(5),
                 bucket = c.getString(6) ?: "Без названия",
                 favorite = c.getInt(7) == 1,
+                name = c.getString(9) ?: "",
+                size = c.getLong(10),
+                width = c.getInt(11),
+                height = c.getInt(12),
             )
         }
     }
