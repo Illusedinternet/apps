@@ -1,0 +1,60 @@
+package com.liquid.gallery.glass
+
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.layout.size
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.graphics.vector.PathParser
+import androidx.compose.ui.graphics.vector.rememberVectorPainter
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+
+private fun icon(d: String, filled: Boolean = false): ImageVector =
+    ImageVector.Builder(defaultWidth = 24.dp, defaultHeight = 24.dp, viewportWidth = 24f, viewportHeight = 24f)
+        .addPath(
+            pathData = PathParser().parsePathString(d).toNodes(),
+            fill = if (filled) SolidColor(Color.Black) else null,
+            stroke = SolidColor(Color.Black),
+            strokeLineWidth = 1.8f,
+            strokeLineCap = StrokeCap.Round,
+            strokeLineJoin = StrokeJoin.Round,
+        ).build()
+
+object Icons {
+    val Back = icon("M15 4 L7 12 L15 20")
+    val Close = icon("M6 6 L18 18 M18 6 L6 18")
+    val Check = icon("M4 13 L9 18 L20 6")
+    val Share = icon("M12 15 V3 M8 7 L12 3 L16 7 M7 10 H5 V21 H19 V10 H17")
+    val Heart = icon("M12 20 C5 15 3 12 3 8.5 C3 6 5 4 7.5 4 C9.5 4 11 5 12 7 C13 5 14.5 4 16.5 4 C19 4 21 6 21 8.5 C21 12 19 15 12 20 Z")
+    val HeartFull = icon("M12 20 C5 15 3 12 3 8.5 C3 6 5 4 7.5 4 C9.5 4 11 5 12 7 C13 5 14.5 4 16.5 4 C19 4 21 6 21 8.5 C21 12 19 15 12 20 Z", true)
+    val Pencil = icon("M4 20 L5 15.5 L16 4.5 C17 3.5 18.5 3.5 19.5 4.5 C20.5 5.5 20.5 7 19.5 8 L8.5 19 Z M14 6.5 L17.5 10")
+    val Trash = icon("M4 6 H20 M9 6 V4 H15 V6 M6 6 L7 20 H17 L18 6 M10 10 V16 M14 10 V16")
+    val Play = icon("M8 5 L19 12 L8 19 Z", true)
+    val Pause = icon("M8 5 V19 M16 5 V19")
+    val Back5 = icon("M6 7 C8 4.5 10 4 12 4 C16.5 4 20 7.5 20 12 C20 16.5 16.5 20 12 20 C7.500 20 4 16.5 4 12 M6 3 V7 H10 M14 9 H10.500 V12 C13 11 14.500 12.5 14 14 C13.500 15.500 11.500 15.500 10.500 14.500")
+    val Fwd5 = icon("M18 7 C16 4.5 14 4 12 4 C7.500 4 4 7.500 4 12 C4 16.500 7.500 20 12 20 C16.500 20 20 16.500 20 12 M18 3 V7 H14 M14 9 H10.500 V12 C13 11 14.500 12.500 14 14 C13.500 15.500 11.500 15.500 10.500 14.500")
+    val Full = icon("M4 9 V4 H9 M15 4 H20 V9 M20 15 V20 H15 M9 20 H4 V15")
+    val Pip = icon("M3 5 H21 V19 H3 Z M13 12 H18 V16 H13 Z")
+    val Sound = icon("M4 9 H8 L13 5 V19 L8 15 H4 Z M16 9 C17.500 10.500 17.500 13.500 16 15 M18.500 6.500 C21.500 9.500 21.500 14.500 18.500 17.500")
+    val Mute = icon("M4 9 H8 L13 5 V19 L8 15 H4 Z M16 9 L21 15 M21 9 L16 15")
+    val Photos = icon("M3 5 H21 V19 H3 Z M3 16 L9 11 L13 15 L16 13 L21 17 M15.500 8.500 H16")
+    val Albums = icon("M5 8 H19 V20 H5 Z M7 5 H17 M9 2.500 H15")
+    val Sparkles = icon("M10 4 L12 10 L18 12 L12 14 L10 20 L8 14 L2 12 L8 10 Z M18 3 V7 M16 5 H20")
+    val Sliders = icon("M4 7 H14 M18 7 H20 M16 5 V9 M4 17 H6 M10 17 H20 M8 15 V19")
+    val Phone = icon("M7 2.500 H17 V21.500 H7 Z M11 18.500 H13")
+    val Rotate = icon("M5 11 H15 V21 H5 Z M9 3 C15 3 19 6 19 11 M16.500 9 L19 11.500 L21.500 9")
+    val Flip = icon("M12 3 V21 M9 7 L3 17 H9 Z M15 7 L21 17 H15 Z")
+    val Undo = icon("M8 5 L4 9 L8 13 M4 9 H14 C18 9 20 11.500 20 14.500 C20 17.500 18 20 14 20 H10")
+    val Grid = icon("M4 4 H10 V10 H4 Z M14 4 H20 V10 H14 Z M4 14 H10 V20 H4 Z M14 14 H20 V20 H14 Z")
+}
+
+@Composable
+fun Icon(image: ImageVector, description: String?, tint: Color, size: Dp = 24.dp, modifier: Modifier = Modifier) {
+    Image(rememberVectorPainter(image), description, modifier.size(size), colorFilter = ColorFilter.tint(tint))
+}
