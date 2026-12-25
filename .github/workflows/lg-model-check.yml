@@ -23,10 +23,10 @@ jobs:
           cat > t.py <<'PY'
           import json, struct, numpy as np, onnxruntime as ort
           from PIL import Image, ImageDraw
-          from tokenizers.implementations import BertWordPieceTokenizer
+          from tokenizers import Tokenizer, models, normalizers, pre_tokenizers, processors
           for f in ['text.onnx','vision.onnx','lama.onnx']:
               s=ort.InferenceSession(f); print(f,[(i.name,i.type,i.shape) for i in s.get_inputs()],[(o.name,o.shape) for o in s.get_outputs()])
-          tok=BertWordPieceTokenizer('vocab.txt',lowercase=False,strip_accents=False)
+          tok=Tokenizer(models.WordPiece.from_file('vocab.txt',unk_token='[UNK]')); tok.normalizer=normalizers.BertNormalizer(lowercase=False,strip_accents=False); tok.pre_tokenizer=pre_tokenizers.BertPreTokenizer(); V_=open('vocab.txt',encoding='utf-8').read().split(chr(10)); tok.post_processor=processors.BertProcessing(('[SEP]',V_.index('[SEP]')),('[CLS]',V_.index('[CLS]')))
           raw=open('dense.st','rb').read(); n=struct.unpack('<Q',raw[:8])[0]; h=json.loads(raw[8:8+n]); print('dense',h)
           k=[x for x in h if x!='__metadata__'][0]; a,b=h[k]['data_offsets']
           W=np.frombuffer(raw[8+n+a:8+n+b],dtype='<f4').reshape(h[k]['shape'])
