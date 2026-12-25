@@ -10,7 +10,7 @@ jobs:
     steps:
       - uses: actions/setup-python@v5
         with: {python-version: '3.12'}
-      - run: pip install -q onnxruntime numpy pillow tokenizers
+      - run: pip install -q onnxruntime numpy pillow 'transformers<5'
       - run: |
           set -e
           T=https://huggingface.co/sentence-transformers/clip-ViT-B-32-multilingual-v1/resolve/58edf8cada9e398793dca955574a48cbb7f18be2
@@ -23,16 +23,16 @@ jobs:
           cat > t.py <<'PY'
           import json, struct, numpy as np, onnxruntime as ort
           from PIL import Image, ImageDraw
-          from tokenizers import Tokenizer, models, normalizers, pre_tokenizers, processors
+          from transformers import BertTokenizer
           for f in ['text.onnx','vision.onnx','lama.onnx']:
               s=ort.InferenceSession(f); print(f,[(i.name,i.type,i.shape) for i in s.get_inputs()],[(o.name,o.shape) for o in s.get_outputs()])
-          tok=Tokenizer(models.WordPiece({w:i for i,w in enumerate(open('vocab.txt',encoding='utf-8').read().rstrip(chr(10)).split(chr(10)))},unk_token='[UNK]')); tok.normalizer=normalizers.BertNormalizer(lowercase=False,strip_accents=False); tok.pre_tokenizer=pre_tokenizers.BertPreTokenizer(); V_=open('vocab.txt',encoding='utf-8').read().split(chr(10))
+          tok=BertTokenizer('vocab.txt',do_lower_case=False,strip_accents=False)
           raw=open('dense.st','rb').read(); n=struct.unpack('<Q',raw[:8])[0]; h=json.loads(raw[8:8+n]); print('dense',h)
           k=[x for x in h if x!='__metadata__'][0]; a,b=h[k]['data_offsets']
           W=np.frombuffer(raw[8+n+a:8+n+b],dtype='<f4').reshape(h[k]['shape'])
           ts=ort.InferenceSession('text.onnx'); vs=ort.InferenceSession('vision.onnx')
           def text(q):
-              ids=np.array([[V_.index('[CLS]')]+tok.encode(q,add_special_tokens=False).ids+[V_.index('[SEP]')]],dtype=np.int64); print('IDS',q,ids[0].tolist())
+              ids=np.array([tok.encode(q)],dtype=np.int64); print('IDS',q,ids[0].tolist())
               out=ts.run(None,{'input_ids':ids,'attention_mask':np.ones_like(ids)})[0][0].mean(0)
               v=W@out; return v/np.linalg.norm(v)
           def img(im):
