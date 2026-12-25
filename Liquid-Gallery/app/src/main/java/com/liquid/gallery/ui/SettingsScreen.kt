@@ -22,6 +22,7 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.kyant.backdrop.backdrops.layerBackdrop
+import com.kyant.backdrop.backdrops.rememberCanvasBackdrop
 import com.kyant.backdrop.backdrops.rememberLayerBackdrop
 import com.liquid.gallery.Settings
 import com.liquid.gallery.ai.Lama
@@ -102,28 +103,24 @@ fun SettingsScreen(settings: Settings, media: List<Media>, onClose: () -> Unit) 
 private fun Section(title: String, content: @Composable ColumnScope.() -> Unit) {
     Label(title, Modifier.padding(start = 12.dp, top = 22.dp, bottom = 8.dp), 14.sp, Color.Gray, FontWeight.SemiBold)
     Column(
-        Modifier.fillMaxWidth().background(
-            if (screenColor() == Color.Black) Color(0xFF1C1C1E) else Color.White, RoundedCornerShape(24.dp),
-        ).padding(16.dp, 8.dp),
+        Modifier.fillMaxWidth().background(cardColor(), RoundedCornerShape(24.dp)).padding(16.dp, 8.dp),
         content = content,
     )
 }
 
 @Composable
 private fun Toggle(title: String, on: Boolean, onChange: (Boolean) -> Unit) {
-    Row(
-        Modifier.fillMaxWidth().clickable { onChange(!on) }.padding(vertical = 10.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
+    // Стекло бегунка преломляет цвет карточки и дорожку тумблера.
+    val card = cardColor()
+    val backdrop = rememberCanvasBackdrop { drawRect(card) }
+    Row(Modifier.fillMaxWidth().padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
         Label(title, Modifier.weight(1f).padding(end = 12.dp))
-        Box(
-            Modifier.size(51.dp, 31.dp).liquid()
-                .background(if (on) Color(0xFF34C759) else Color.Gray.copy(alpha = 0.35f), RoundedCornerShape(50))
-                .padding(2.dp),
-            contentAlignment = if (on) Alignment.CenterEnd else Alignment.CenterStart,
-        ) { Box(Modifier.size(27.dp).background(Color.White, RoundedCornerShape(50))) }
+        LiquidToggle({ on }, onChange, backdrop)
     }
 }
+
+@Composable
+private fun cardColor() = if (screenColor() == Color.Black) Color(0xFF1C1C1E) else Color.White
 
 @Composable
 private fun Choice(title: String, options: List<String>, selected: Int, onSelect: (Int) -> Unit) {

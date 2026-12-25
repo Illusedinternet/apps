@@ -63,9 +63,14 @@ class DampedDragAnimation(
     val scaleY: Float get() = scaleYAnimation.value
     val velocity: Float get() = velocityAnimation.value
 
+    /** true, если жест отобрали (например, начали прокручивать список). */
+    var cancelled = false
+        private set
+
     val modifier: Modifier = Modifier.pointerInput(Unit) {
         inspectDragGestures(
             onDragStart = { down ->
+                cancelled = false
                 onDragStarted(down.position)
                 press()
             },
@@ -74,6 +79,7 @@ class DampedDragAnimation(
                 release()
             },
             onDragCancel = {
+                cancelled = true
                 onDragStopped()
                 release()
             }
