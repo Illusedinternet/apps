@@ -2,7 +2,7 @@ package com.liquid.gallery
 
 import com.liquid.gallery.ai.WordPiece
 import org.junit.Assert.assertArrayEquals
-import org.junit.Assume.assumeTrue
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
 
@@ -11,7 +11,7 @@ class WordPieceTest {
     @Test
     fun matchesReference() {
         val file = File("build/vocab.txt")
-        assumeTrue(file.exists())
+        assertTrue("vocab.txt не скачан", file.exists())
         val tokenizer = WordPiece(file.readLines())
         fun check(text: String, vararg ids: Long) = assertArrayEquals(text, ids, tokenizer.encode(text))
         check("красный цвет", 101, 551, 56680, 11092, 63635, 102)

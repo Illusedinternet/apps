@@ -14,7 +14,7 @@ private val tones = listOf(Color(0xFF0A84FF), Color(0xFF5AC8FA), Color(0xFFBFE6F
 
 /** Точки вдоль мазка, случайно разбросанные по его ширине. */
 fun dotsAlong(points: List<Offset>, width: Float): List<Dot> {
-    val random = Random(points.size * 31 + points.first().x.toInt())
+    val random = Random(points.first().x.toInt() * 31 + points.first().y.toInt())
     val out = ArrayList<Dot>()
     var last = points.first()
     fun scatter(at: Offset, count: Int) = repeat(count) {
