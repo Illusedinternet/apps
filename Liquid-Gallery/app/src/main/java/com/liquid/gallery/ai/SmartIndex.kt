@@ -82,7 +82,7 @@ object SmartIndex {
                 if (!Clip.isReady(app)) {
                     withContext(Dispatchers.IO) { Clip.download(app) { status = "Скачиваю модели: $it%" } }
                 }
-                val todo = media.filter { it.id !in vectors }
+                val todo = media.filter { !vectors.containsKey(it.id) }
                 todo.forEachIndexed { i, item ->
                     ensureActive()
                     status = "Изучаю фото: ${i + 1} из ${todo.size}"
@@ -136,7 +136,7 @@ object SmartIndex {
         scope.launch {
             try {
                 load(app)
-                val todo = media.filter { !it.isVideo && it.id !in descriptions }.take(count)
+                val todo = media.filter { !it.isVideo && !descriptions.containsKey(it.id) }.take(count)
                 todo.forEachIndexed { i, item ->
                     describing = "Описываю: ${i + 1} из ${todo.size}"
                     describe(app, item, key)
