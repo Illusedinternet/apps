@@ -51,6 +51,8 @@ import com.kyant.backdrop.Backdrop
 import com.kyant.backdrop.backdrops.layerBackdrop
 import com.kyant.backdrop.backdrops.rememberLayerBackdrop
 import com.liquid.gallery.Editor
+import com.liquid.gallery.Settings
+import com.liquid.gallery.ai.SmartIndex
 import com.liquid.gallery.data.Media
 import com.liquid.gallery.data.decodeImage
 import com.liquid.gallery.glass.*
@@ -66,6 +68,7 @@ fun Viewer(
     startId: Long,
     active: Boolean,
     slideshow: Boolean,
+    settings: Settings,
     onClose: () -> Unit,
     onEditor: (Editor) -> Unit,
 ) {
@@ -78,7 +81,7 @@ fun Viewer(
     var info by remember { mutableStateOf(false) }
     val screen = rememberLayerBackdrop()
     val content = rememberLayerBackdrop()
-    val video = rememberVideoState(current.takeIf { it.isVideo }, active && !chooser)
+    val video = rememberVideoState(current.takeIf { it.isVideo }, active && !chooser, settings)
     val inPip = rememberPipMode()
 
     val systemAction = rememberLauncherForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) {}
@@ -91,7 +94,7 @@ fun Viewer(
         if (slideshow && !chooser) {
             chrome = false
             while (pager.currentPage < list.lastIndex) {
-                delay(3000)
+                delay(settings.slideSeconds * 1000L)
                 pager.animateScrollToPage(pager.currentPage + 1)
             }
         }
@@ -146,7 +149,10 @@ fun Viewer(
                                 Label(time.format(Date(current.dateMs)), size = 11.sp, color = ink.copy(alpha = 0.65f))
                             }
                         }
-                        GlassIcon(content, Icons.More, "Сведения", onMedia = current.isVideo) { info = true }
+                        if (current.isVideo) {
+                            val activity = context as Activity
+                            GlassIcon(content, Icons.Pip, "Картинка в картинке", onMedia = true) { enterPip(activity, video.aspect) }
+                        } else GlassIcon(content, Icons.More, "Сведения") { info = true }
                     }
                 }
 
@@ -165,7 +171,7 @@ fun Viewer(
                                 share(context, listOf(current))
                             }
                             Row(
-                                Modifier.glass(content, onMedia = current.isVideo).height(50.dp).padding(horizontal = 8.dp),
+                                Modifier.glass(content, onMedia = current.isVideo, liquid = true).height(50.dp).padding(horizontal = 8.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
                                 BarKey(
@@ -191,7 +197,7 @@ fun Viewer(
             }
         }
 
-        if (info) InfoSheet(screen, current) { info = false }
+        if (info) InfoSheet(screen, current, settings) { info = false }
 
         if (chooser) EditChooser(
             backdrop = screen,
@@ -312,7 +318,7 @@ private fun EditChooser(
 private fun EditRow(icon: ImageVector, title: String, subtitle: String?, onClick: () -> Unit) {
     Row(
         Modifier.fillMaxWidth()
-            .background(contentColor().copy(alpha = 0.08f), RoundedCornerShape(20.dp))
+            .liquid().background(contentColor().copy(alpha = 0.08f), RoundedCornerShape(20.dp))
             .clickable(onClick = onClick).padding(14.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -368,7 +374,12 @@ private fun Filmstrip(list: List<Media>, pager: PagerState) {
 }
 
 @Composable
-private fun InfoSheet(backdrop: Backdrop, media: Media, onDismiss: () -> Unit) {
+private fun InfoSheet(backdrop: Backdrop, media: Media, settings: Settings, onDismiss: () -> Unit) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var busy by remember(media.id) { mutableStateOf(false) }
+    LaunchedEffect(Unit) { SmartIndex.load(context) }
+    val description = remember(media.id, SmartIndex.version) { SmartIndex.description(media.id) }
     val date = remember { SimpleDateFormat("EEEE, d MMMM yyyy, HH:mm", Locale("ru")) }
     androidx.activity.compose.BackHandler(onBack = onDismiss)
     Box(
@@ -386,6 +397,20 @@ private fun InfoSheet(backdrop: Backdrop, media: Media, onDismiss: () -> Unit) {
             Label(media.name, size = 14.sp)
             Label("${media.width} × ${media.height} · ${"%.1f".format(media.size / 1_048_576.0)} МБ", size = 14.sp)
             Label("Альбом: ${media.bucket}", size = 14.sp)
+            description?.let { Label(it, size = 15.sp) }
+            if (settings.descriptions && description == null) {
+                if (settings.apiKey.isBlank()) Label("Для описания добавьте ключ в настройках", size = 13.sp)
+                else Box(
+                    Modifier.liquid().background(Accent, RoundedCornerShape(50)).clickable(enabled = !busy) {
+                        busy = true
+                        scope.launch {
+                            runCatching { SmartIndex.describe(context, media, settings.apiKey) }
+                                .onFailure { Toast.makeText(context, it.message ?: "Не получилось", Toast.LENGTH_LONG).show() }
+                            busy = false
+                        }
+                    }.padding(18.dp, 10.dp),
+                ) { Label(if (busy) "Описываю…" else "Описать фото (уйдёт на сервер)", size = 14.sp, color = Color.White) }
+            }
         }
     }
 }

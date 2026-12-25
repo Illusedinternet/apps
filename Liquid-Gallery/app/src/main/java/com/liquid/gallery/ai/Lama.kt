@@ -6,11 +6,8 @@ import ai.onnxruntime.OrtSession
 import android.content.Context
 import android.graphics.*
 import java.io.File
-import java.net.HttpURLConnection
-import java.net.URL
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
-import java.security.MessageDigest
 
 /**
  * ИИ-ластик на самом телефоне: модель LaMa (Apache-2.0) в упаковке OpenCV.
@@ -25,37 +22,10 @@ object Lama {
     private fun file(context: Context) = File(context.filesDir, "lama.onnx")
     fun isReady(context: Context) = file(context).exists()
 
-    fun download(context: Context, progress: (Int) -> Unit) {
-        val part = File(context.filesDir, "lama.part")
-        val connection = URL(URL_MODEL).openConnection() as HttpURLConnection
-        connection.connectTimeout = 20_000
-        connection.readTimeout = 60_000
-        try {
-            check(connection.responseCode == 200) { "Ошибка загрузки: HTTP ${connection.responseCode}" }
-            val total = connection.contentLengthLong.takeIf { it > 0 } ?: 92_591_623L
-            val digest = MessageDigest.getInstance("SHA-256")
-            var done = 0L
-            connection.inputStream.use { input ->
-                part.outputStream().use { output ->
-                    val buffer = ByteArray(1 shl 16)
-                    while (true) {
-                        val n = input.read(buffer)
-                        if (n < 0) break
-                        output.write(buffer, 0, n)
-                        digest.update(buffer, 0, n)
-                        done += n
-                        progress((done * 100 / total).toInt())
-                    }
-                }
-            }
-            val hash = digest.digest().joinToString("") { "%02x".format(it) }
-            check(hash == SHA256) { "Модель скачалась с ошибкой, попробуйте ещё раз" }
-            check(part.renameTo(file(context))) { "Не удалось сохранить модель" }
-        } finally {
-            part.delete()
-            connection.disconnect()
-        }
-    }
+    fun download(context: Context, progress: (Int) -> Unit) =
+        download(URL_MODEL, SHA256, file(context)) { progress((it * 100 / 92_591_623L).toInt()) }
+
+    fun delete(context: Context) { file(context).delete() }
 
     /** mask того же размера, что и image; всё непрозрачное в ней стирается. */
     fun erase(context: Context, image: Bitmap, mask: Bitmap): Bitmap {

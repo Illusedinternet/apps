@@ -33,6 +33,7 @@ fun EditorScaffold(
     onSave: () -> Unit,
     content: @Composable BoxScope.() -> Unit,
     panel: @Composable ColumnScope.(Backdrop) -> Unit,
+    dimBusy: Boolean = true,
 ) {
     val backdrop = rememberLayerBackdrop()
     Box(Modifier.fillMaxSize().background(Color.Black).pointerInput(Unit) { detectTapGestures {} }) {
@@ -64,7 +65,13 @@ fun EditorScaffold(
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) { panel(backdrop) }
         }
-        busy?.let {
+        if (!dimBusy) busy?.let {
+            Box(
+                Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = 64.dp)
+                    .background(Color.Black.copy(alpha = 0.7f), RoundedCornerShape(50)).padding(18.dp, 10.dp),
+            ) { Label(it, size = 14.sp, color = Color.White, align = androidx.compose.ui.text.style.TextAlign.Center) }
+        }
+        if (dimBusy) busy?.let {
             Box(
                 Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.55f)).pointerInput(Unit) { detectTapGestures {} },
                 contentAlignment = Alignment.Center,
@@ -76,7 +83,7 @@ fun EditorScaffold(
 @Composable
 fun Chip(text: String, selected: Boolean = false, onClick: () -> Unit) {
     Box(
-        Modifier.background(
+        Modifier.liquid().background(
             if (selected) Accent else Color.White.copy(alpha = 0.14f), RoundedCornerShape(50),
         ).clickable(onClick = onClick).padding(16.dp, 10.dp),
     ) { Label(text, size = 14.sp, color = Color.White, weight = FontWeight.Medium) }

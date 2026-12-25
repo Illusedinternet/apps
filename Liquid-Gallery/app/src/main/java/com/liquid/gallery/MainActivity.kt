@@ -1,7 +1,6 @@
 package com.liquid.gallery
 
 import android.Manifest
-import android.content.Context
 import android.content.res.Configuration
 import android.content.pm.PackageManager
 import android.database.ContentObserver
@@ -88,8 +87,9 @@ private fun App() {
     var editor by remember { mutableStateOf<Editor?>(null) }
     var photosUnderStatus by remember { mutableStateOf(false) }
 
-    val prefs = remember { context.getSharedPreferences("ui", Context.MODE_PRIVATE) }
-    var theme by remember { mutableStateOf(ThemeMode.entries[prefs.getInt("theme", 0).coerceIn(0, 2)]) }
+    val settings = remember { Settings(context) }
+    var showSettings by remember { mutableStateOf(false) }
+    val theme = settings.theme
     // Подмена uiMode: isSystemInDarkTheme() во всех компонентах увидит выбранную тему.
     val system = LocalConfiguration.current
     val configuration = remember(system, theme) {
@@ -111,15 +111,15 @@ private fun App() {
         val activity = context as ComponentActivity
         SideEffect {
             WindowCompat.getInsetsController(activity.window, activity.window.decorView).apply {
-                isAppearanceLightStatusBars = !dark && editor == null && (viewing || !photosUnderStatus)
+                isAppearanceLightStatusBars = !dark && editor == null && (viewing || showSettings || !photosUnderStatus)
                 isAppearanceLightNavigationBars = !dark && editor == null
             }
         }
 
         Box(Modifier.fillMaxSize().background(screenColor())) {
             LibraryScreen(
-                media = media, allowed = allowed, theme = theme,
-                onTheme = { theme = it; prefs.edit().putInt("theme", it.ordinal).apply() },
+                media = media, allowed = allowed, settings = settings,
+                onSettings = { showSettings = true },
                 onOpen = { list, id, show -> openIds = list.map { it.id }; openId = id; slideshow = show },
                 onAsk = { ask.launch(permissions) },
                 onDarkStatus = { photosUnderStatus = it },
@@ -128,12 +128,14 @@ private fun App() {
             if (id != null && shown.isNotEmpty()) {
                 BackHandler(editor == null) { openId = null }
                 Viewer(
-                    list = shown, startId = id, slideshow = slideshow,
+                    list = shown, startId = id, slideshow = slideshow, settings = settings,
                     active = editor == null,
                     onClose = { openId = null },
                     onEditor = { editor = it },
                 )
             }
+
+            if (showSettings) SettingsScreen(settings, media) { showSettings = false }
 
             editor?.let { e ->
                 val close = { editor = null }

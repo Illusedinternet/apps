@@ -17,6 +17,7 @@ import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
@@ -48,7 +49,9 @@ fun Modifier.glass(
     clear: Boolean = false,
     onMedia: Boolean = false,
     tint: Color = Color.Unspecified,
+    liquid: Boolean = false,
 ): Modifier {
+    val highlight = rememberHighlight()
     val dark = onMedia || isSystemInDarkTheme()
     val surface = when {
         tint != Color.Unspecified -> tint
@@ -56,7 +59,7 @@ fun Modifier.glass(
         dark -> Color(0xFF1C1C1E).copy(alpha = if (Build.VERSION.SDK_INT >= 31) 0.36f else 0.85f)
         else -> Color.White.copy(alpha = if (Build.VERSION.SDK_INT >= 31) 0.50f else 0.92f)
     }
-    return drawBackdrop(
+    val drawn = drawBackdrop(
         backdrop = backdrop,
         shape = { shape },
         effects = {
@@ -64,8 +67,10 @@ fun Modifier.glass(
             blur((if (clear) 1.5f else 6f).dp.toPx())
             lens((if (clear) 18f else 16f).dp.toPx(), (if (clear) 36f else 28f).dp.toPx())
         },
+        layerBlock = if (liquid) { { liquidTransform(highlight) } } else null,
         onDrawSurface = { drawRect(surface) },
     )
+    return if (liquid) drawn.then(highlight.modifier).then(highlight.gestureModifier) else drawn
 }
 
 @Composable
@@ -81,7 +86,7 @@ fun GlassIcon(
     onClick: () -> Unit,
 ) {
     Box(
-        modifier.size(size).glass(backdrop, clear = clear, onMedia = onMedia)
+        modifier.size(size).glass(backdrop, clear = clear, onMedia = onMedia, liquid = true)
             .clickable(onClickLabel = label, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
@@ -97,6 +102,7 @@ fun Label(
     color: Color = contentColor(),
     weight: FontWeight = FontWeight.Normal,
     align: TextAlign = TextAlign.Start,
+    maxLines: Int = Int.MAX_VALUE,
 ) {
-    BasicText(text, modifier, TextStyle(color = color, fontSize = size, fontWeight = weight, textAlign = align))
+    BasicText(text, modifier, TextStyle(color = color, fontSize = size, fontWeight = weight, textAlign = align), overflow = TextOverflow.Ellipsis, maxLines = maxLines)
 }

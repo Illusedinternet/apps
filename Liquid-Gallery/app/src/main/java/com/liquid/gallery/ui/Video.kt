@@ -11,6 +11,7 @@ import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.*
@@ -39,6 +40,7 @@ import androidx.media3.common.VideoSize
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.SeekParameters
 import com.kyant.backdrop.Backdrop
+import com.liquid.gallery.Settings
 import com.liquid.gallery.data.Media
 import com.liquid.gallery.glass.*
 import com.kyant.shapes.Capsule
@@ -56,7 +58,7 @@ class VideoState(val player: ExoPlayer) {
 }
 
 @Composable
-fun rememberVideoState(media: Media?, active: Boolean): VideoState {
+fun rememberVideoState(media: Media?, active: Boolean, settings: Settings? = null): VideoState {
     val context = LocalContext.current
     val state = remember {
         VideoState(
@@ -65,7 +67,7 @@ fun rememberVideoState(media: Media?, active: Boolean): VideoState {
                     AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MOVIE).build(),
                     true,
                 )
-                repeatMode = Player.REPEAT_MODE_ONE
+                repeatMode = if (settings?.loop != false) Player.REPEAT_MODE_ONE else Player.REPEAT_MODE_OFF
             },
         )
     }
@@ -99,7 +101,9 @@ fun rememberVideoState(media: Media?, active: Boolean): VideoState {
         if (media != null) {
             state.player.setMediaItem(MediaItem.fromUri(media.uri))
             state.player.prepare()
-            state.player.playWhenReady = true
+            state.muted = settings?.startMuted == true
+            state.player.volume = if (state.muted) 0f else 1f
+            state.player.playWhenReady = settings?.autoplay != false
         } else {
             state.player.stop()
             state.player.clearMediaItems()
@@ -169,29 +173,12 @@ fun BoxScope.VideoControls(backdrop: Backdrop, state: VideoState, visible: Boole
                 if (state.playing) "Пауза" else "Пуск", size = 76.dp, clear = true, onMedia = true,
             ) {
                 touched++
-                if (state.playing) state.player.pause() else state.player.play()
+                if (state.playing) state.player.pause() else {
+                    if (state.player.playbackState == Player.STATE_ENDED) state.player.seekTo(0)
+                    state.player.play()
+                }
             }
             SkipKey(backdrop, true) { touched++; state.player.seekTo((state.player.currentPosition + 5000).coerceAtMost(state.duration)) }
-        }
-    }
-
-    AnimatedVisibility(
-        visible && !state.scrubbing,
-        Modifier.align(Alignment.TopEnd).statusBarsPadding().padding(top = 68.dp, end = 14.dp), gather, melt,
-    ) {
-        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            GlassIcon(backdrop, Icons.Full, "Во весь экран", clear = true, onMedia = true) {
-                touched++; full = !full; fullscreen(activity, full)
-            }
-            GlassIcon(backdrop, Icons.Pip, "Картинка в картинке", clear = true, onMedia = true) {
-                val ratio = state.aspect.coerceIn(0.42f, 2.39f)
-                activity.enterPictureInPictureMode(
-                    PictureInPictureParams.Builder().setAspectRatio(Rational((ratio * 1000).toInt(), 1000)).build(),
-                )
-            }
-            GlassIcon(backdrop, if (state.muted) Icons.Mute else Icons.Sound, "Звук", clear = true, onMedia = true) {
-                touched++; state.muted = !state.muted; state.player.volume = if (state.muted) 0f else 1f
-            }
         }
     }
 
@@ -201,7 +188,9 @@ fun BoxScope.VideoControls(backdrop: Backdrop, state: VideoState, visible: Boole
         Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(start = 14.dp, end = 14.dp, bottom = 82.dp),
         gather, melt,
     ) {
-        Scrubber(backdrop, state)
+        Scrubber(backdrop, state, onTouch = { touched++ }) {
+            touched++; full = !full; fullscreen(activity, full)
+        }
     }
 }
 
@@ -222,13 +211,16 @@ private fun SkipKey(backdrop: Backdrop, forward: Boolean, onClick: () -> Unit) {
 }
 
 @Composable
-private fun Scrubber(backdrop: Backdrop, state: VideoState) {
+private fun Scrubber(backdrop: Backdrop, state: VideoState, onTouch: () -> Unit, onFullscreen: () -> Unit) {
     val thickness by animateDpAsState(if (state.scrubbing) 14.dp else 6.dp, label = "track")
     val progress = if (state.duration > 0) (state.position.toFloat() / state.duration).coerceIn(0f, 1f) else 0f
     Row(
-        Modifier.fillMaxWidth().glass(backdrop, Capsule(), clear = true, onMedia = true).padding(horizontal = 16.dp),
+        Modifier.fillMaxWidth().glass(backdrop, Capsule(), clear = true, onMedia = true).padding(horizontal = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
+        ScrubKey(if (state.muted) Icons.Mute else Icons.Sound, "Звук") {
+            onTouch(); state.muted = !state.muted; state.player.volume = if (state.muted) 0f else 1f
+        }
         Label(clock(state.position), size = 12.sp, color = Color.White)
         Box(
             Modifier.weight(1f).height(48.dp).padding(horizontal = 12.dp)
@@ -277,5 +269,21 @@ private fun Scrubber(backdrop: Backdrop, state: VideoState) {
             }
         }
         Label("−" + clock(state.duration - state.position), size = 12.sp, color = Color.White)
+        ScrubKey(Icons.Full, "Во весь экран", onFullscreen)
     }
+}
+
+@Composable
+private fun ScrubKey(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, onClick: () -> Unit) {
+    Box(
+        Modifier.size(44.dp).liquid().clickable(onClickLabel = label, onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) { Icon(icon, label, Color.White, 21.dp) }
+}
+
+fun enterPip(activity: Activity, aspect: Float) {
+    val ratio = aspect.coerceIn(0.42f, 2.39f)
+    activity.enterPictureInPictureMode(
+        PictureInPictureParams.Builder().setAspectRatio(Rational((ratio * 1000).toInt(), 1000)).build(),
+    )
 }

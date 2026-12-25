@@ -3,6 +3,7 @@ package com.liquid.gallery.ai
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.util.Base64
+import org.json.JSONArray
 import org.json.JSONObject
 import java.io.ByteArrayOutputStream
 import java.net.HttpURLConnection
@@ -61,4 +62,41 @@ object Pollinations {
             connection.disconnect()
         }
     }
+
+    /** Короткое описание фото по-русски для поиска. */
+    fun describe(image: Bitmap, key: String): String {
+        val jpeg = ByteArrayOutputStream().also { image.compress(Bitmap.CompressFormat.JPEG, 80, it) }.toByteArray()
+        val url = "data:image/jpeg;base64," + Base64.encodeToString(jpeg, Base64.NO_WRAP)
+        val prompt = "Опиши это фото по-русски одним-двумя предложениями: что и кто на нём, где, цвета. " +
+            "Не называй людей по именам. Только описание, без вступлений."
+        val content = JSONArray()
+            .put(JSONObject().put("type", "text").put("text", prompt))
+            .put(JSONObject().put("type", "image_url").put("image_url", JSONObject().put("url", url)))
+        val body = JSONObject().put("model", "openai")
+            .put("messages", JSONArray().put(JSONObject().put("role", "user").put("content", content)))
+        val connection = URL("https://gen.pollinations.ai/v1/chat/completions").openConnection() as HttpURLConnection
+        try {
+            connection.requestMethod = "POST"
+            connection.doOutput = true
+            connection.connectTimeout = 20_000
+            connection.readTimeout = 120_000
+            connection.setRequestProperty("Authorization", "Bearer $key")
+            connection.setRequestProperty("Content-Type", "application/json")
+            connection.outputStream.use { it.write(body.toString().toByteArray()) }
+            val code = connection.responseCode
+            if (code != 200) error(
+                when (code) {
+                    401, 403 -> "Ключ не подошёл (HTTP $code)"
+                    402 -> "На ключе закончился баланс"
+                    429 -> "Слишком часто, подождите немного"
+                    else -> "Сервис ответил HTTP $code"
+                },
+            )
+            return JSONObject(connection.inputStream.bufferedReader().use { it.readText() })
+                .getJSONArray("choices").getJSONObject(0).getJSONObject("message").getString("content").trim()
+        } finally {
+            connection.disconnect()
+        }
+    }
+
 }

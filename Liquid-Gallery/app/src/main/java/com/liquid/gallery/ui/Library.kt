@@ -13,6 +13,8 @@ import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
@@ -24,6 +26,9 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
@@ -38,13 +43,15 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.kyant.backdrop.Backdrop
 import com.kyant.backdrop.backdrops.layerBackdrop
 import com.kyant.backdrop.backdrops.rememberLayerBackdrop
+import com.liquid.gallery.Settings
+import com.liquid.gallery.ai.SmartIndex
 import com.liquid.gallery.data.Media
 import com.liquid.gallery.data.Thumbs
 import com.liquid.gallery.glass.*
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -87,8 +94,8 @@ enum class ThemeMode(val title: String) { System("Как в системе"), Li
 fun LibraryScreen(
     media: List<Media>,
     allowed: Boolean,
-    theme: ThemeMode,
-    onTheme: (ThemeMode) -> Unit,
+    settings: Settings,
+    onSettings: () -> Unit,
     onOpen: (list: List<Media>, id: Long, slideshow: Boolean) -> Unit,
     onAsk: () -> Unit,
     /** Просит белые значки статус-бара, когда под ним лежат фото. */
@@ -103,26 +110,48 @@ fun LibraryScreen(
     var selecting by remember { mutableStateOf(false) }
     var selected by remember { mutableStateOf(emptySet<Long>()) }
     var review by remember { mutableStateOf(false) }
-    var columns by remember { mutableIntStateOf(3) }
+    var columns by settings::columns
+    var anchor by remember { mutableStateOf(Rect.Zero) }
     var filter by remember { mutableIntStateOf(0) }
     var menu by remember { mutableIntStateOf(0) } // 1 фильтр, 2 ещё
 
     val shelves = remember(media) { typeShelves(media) + albumShelves(media) }
     val shelf = shelves.firstOrNull { it.key == shelfKey }
     // Как в айфоне: в медиатеке новые снизу.
-    val library = remember(media, filter) {
-        media.asReversed().filter {
+    val atBottom = settings.newestAtBottom
+    val library = remember(media, filter, atBottom) {
+        (if (atBottom) media.asReversed() else media).filter {
             when (filter) { 1 -> !it.isVideo; 2 -> it.isVideo; 3 -> it.favorite; else -> true }
         }
     }
-    val found = remember(media, query) {
+    LaunchedEffect(Unit) { SmartIndex.load(context) }
+    // Умный поиск доиндексирует новые фото, пока открыто приложение.
+    LaunchedEffect(settings.smartSearch, media.size) {
+        if (settings.smartSearch && media.isNotEmpty()) SmartIndex.start(context, media)
+    }
+    // Сначала совпадения по словам, затем по смыслу.
+    val byWords = remember(media, query, SmartIndex.version) {
         val month = SimpleDateFormat("LLLL MMMM yyyy", Locale("ru"))
         val words = query.trim().lowercase().split(" ").filter { it.isNotEmpty() }
         if (words.isEmpty()) media else media.filter { m ->
-            val text = "${m.name} ${m.bucket} ${month.format(Date(m.dateMs))} ${if (m.isVideo) "видео" else "фото"}".lowercase()
+            val text = "${m.name} ${m.bucket} ${month.format(Date(m.dateMs))} ${if (m.isVideo) "видео" else "фото"} ${SmartIndex.description(m.id).orEmpty()}".lowercase()
             words.all { it in text }
         }
     }
+    var byMeaning by remember { mutableStateOf(emptyList<Media>()) }
+    var thinking by remember { mutableStateOf(false) }
+    LaunchedEffect(query, searching, settings.smartSearch, SmartIndex.version, media) {
+        if (!searching || !settings.smartSearch || query.isBlank()) {
+            byMeaning = emptyList()
+            thinking = false
+            return@LaunchedEffect
+        }
+        delay(450)
+        thinking = true
+        byMeaning = withContext(Dispatchers.Default) { runCatching { SmartIndex.search(context, query, media) }.getOrDefault(emptyList()) }
+        thinking = false
+    }
+    val found = remember(byWords, byMeaning) { (byWords + byMeaning).distinctBy { it.id } }
     val grid: List<Media> = when {
         searching -> found
         tab == 0 -> library
@@ -149,9 +178,9 @@ fun LibraryScreen(
     }
     val bars = WindowInsets.systemBars.asPaddingValues()
     val libraryState = rememberLazyGridState()
-    var jumped by remember(filter) { mutableStateOf(false) }
-    LaunchedEffect(library.size, filter) {
-        if (!jumped && library.isNotEmpty()) { libraryState.scrollToItem(library.lastIndex); jumped = true }
+    var jumped by remember(filter, atBottom) { mutableStateOf(false) }
+    LaunchedEffect(library.size, filter, atBottom) {
+        if (!jumped && library.isNotEmpty()) { libraryState.scrollToItem(if (atBottom) library.lastIndex else 0); jumped = true }
     }
 
     Box(Modifier.fillMaxSize()) {
@@ -173,10 +202,32 @@ fun LibraryScreen(
             }
             val cell: @Composable (Media) -> Unit = { item -> Cell(item, selecting, item.id in selected) { open(item) } }
             when {
-                searching -> PhotoGrid(
-                    found, columns, rememberLazyGridState(), pinch,
-                    PaddingValues(top = bars.calculateTopPadding() + 68.dp, bottom = 110.dp), cell,
-                )
+                searching -> Column(Modifier.fillMaxSize().padding(top = bars.calculateTopPadding() + 56.dp)) {
+                    Row(
+                        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(12.dp, 6.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        listOf("закат", "море", "кошка", "собака", "еда", "машина", "люди", "документ", "снег").forEach { word ->
+                            Box(
+                                Modifier.liquid().background(contentColor().copy(alpha = 0.08f), RoundedCornerShape(50))
+                                    .clickable { query = word }.padding(14.dp, 8.dp),
+                            ) { Label(word, size = 14.sp) }
+                        }
+                    }
+                    val hint = when {
+                        !settings.smartSearch -> "Поиск по содержимому фото выключен. Нажмите, чтобы открыть настройки."
+                        thinking -> "Ищу по смыслу…"
+                        SmartIndex.status.isNotEmpty() && !SmartIndex.status.startsWith("Готово") -> SmartIndex.status
+                        query.isNotBlank() && found.isEmpty() -> "Ничего не найдено"
+                        else -> null
+                    }
+                    hint?.let {
+                        Label(it, Modifier.clickable(enabled = !settings.smartSearch, onClick = onSettings).padding(16.dp, 6.dp), 13.sp, Color.Gray)
+                    }
+                    Box(Modifier.weight(1f)) {
+                        PhotoGrid(found, columns, rememberLazyGridState(), pinch, PaddingValues(bottom = 110.dp), cell)
+                    }
+                }
                 tab == 0 -> PhotoGrid(
                     library, columns, libraryState, pinch,
                     PaddingValues(
@@ -218,43 +269,46 @@ fun LibraryScreen(
 
         // Верх: заголовок слева, стеклянные кнопки справа.
         Row(
-            Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 16.dp, vertical = 6.dp),
+            Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 14.dp, vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             val ink = if (overPhotos) Color.White else contentColor()
             if (shelf != null && !searching) {
-                GlassIcon(backdrop, Icons.Back, "Назад", size = 44.dp) { stopSelecting(); shelfKey = null }
+                GlassIcon(backdrop, Icons.Back, "Назад", size = 38.dp) { stopSelecting(); shelfKey = null }
                 Spacer(Modifier.weight(1f))
             } else {
-                Column(Modifier.weight(1f)) {
+                Column(Modifier.weight(1f).padding(end = 8.dp)) {
                     Label(
                         when { searching -> "Поиск"; tab == 0 -> "Медиатека"; else -> "Коллекции" },
-                        size = 33.sp, color = ink, weight = FontWeight.Bold,
+                        size = 26.sp, color = ink, weight = FontWeight.Bold, maxLines = 1,
                     )
                     if (tab == 0 && !searching && library.isNotEmpty()) {
                         val format = remember { SimpleDateFormat("d MMMM yyyy 'г.'", Locale("ru")) }
                         val top by remember(library) {
                             derivedStateOf { library[libraryState.firstVisibleItemIndex.coerceIn(0, library.lastIndex)] }
                         }
-                        Label(format.format(Date(top.dateMs)), size = 15.sp, color = ink, weight = FontWeight.SemiBold)
+                        Label(format.format(Date(top.dateMs)), size = 13.sp, color = ink, weight = FontWeight.SemiBold, maxLines = 1)
                     }
                 }
             }
             if (tab == 0 || shelf != null || searching) {
                 if (!selecting && !searching) {
-                    Row(Modifier.glass(backdrop).height(44.dp).padding(horizontal = 4.dp)) {
-                        if (tab == 0) PillKey(Icons.Filter, "Фильтр", if (filter != 0) Accent else contentColor()) {
-                            menu = if (menu == 1) 0 else 1
+                    Row(Modifier.glass(backdrop, liquid = true).height(38.dp).padding(horizontal = 3.dp)) {
+                        if (tab == 0) PillKey(Icons.Filter, "Фильтр", if (filter != 0) Accent else contentColor(), { anchor = it }) {
+                            menu = 1
                         }
-                        PillKey(Icons.More, "Ещё", contentColor()) { menu = if (menu == 2) 0 else 2 }
+                        PillKey(Icons.More, "Ещё", contentColor(), { anchor = it }) { menu = 2 }
                     }
                     Spacer(Modifier.width(8.dp))
                 }
-                if (selecting) GlassIcon(backdrop, Icons.Close, "Отменить выбор", size = 44.dp) { stopSelecting() }
+                if (selecting) GlassIcon(backdrop, Icons.Close, "Отменить выбор", size = 38.dp) { stopSelecting() }
                 else Box(
-                    Modifier.glass(backdrop).height(44.dp).clickable { selecting = true; menu = 0 }.padding(horizontal = 16.dp),
+                    Modifier.glass(backdrop, liquid = true).height(38.dp).clickable { selecting = true; menu = 0 }
+                        .padding(horizontal = 13.dp),
                     contentAlignment = Alignment.Center,
-                ) { Label("Выбрать", weight = FontWeight.SemiBold) }
+                ) { Label("Выбрать", size = 14.sp, weight = FontWeight.SemiBold, maxLines = 1) }
+            } else {
+                GlassIcon(backdrop, Icons.Gear, "Настройки", size = 38.dp, onClick = onSettings)
             }
         }
 
@@ -265,7 +319,7 @@ fun LibraryScreen(
             selecting -> Row(bottom, horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                 GlassIcon(backdrop, Icons.Share, "Поделиться", size = 50.dp) { share(context, chosen) }
                 Box(
-                    Modifier.glass(backdrop).height(50.dp).clickable(enabled = chosen.isNotEmpty()) { review = true }
+                    Modifier.glass(backdrop, liquid = true).height(50.dp).clickable(enabled = chosen.isNotEmpty()) { review = true }
                         .padding(horizontal = 20.dp),
                     contentAlignment = Alignment.Center,
                 ) {
@@ -293,7 +347,7 @@ fun LibraryScreen(
                         cursorBrush = SolidColor(Accent),
                         decorationBox = { inner ->
                             Box {
-                                if (query.isEmpty()) Label("Месяц, альбом, имя файла", size = 17.sp, color = Color.Gray)
+                                if (query.isEmpty()) Label(if (settings.smartSearch) "Что на фото, месяц, альбом" else "Месяц, альбом, имя файла", size = 17.sp, color = Color.Gray)
                                 inner()
                             }
                         },
@@ -318,20 +372,17 @@ fun LibraryScreen(
             }
         }
 
-        if (menu != 0) {
-            Box(Modifier.fillMaxSize().pointerInput(Unit) { detectTapGestures { menu = 0 } })
-            Column(
-                Modifier.align(Alignment.TopEnd).statusBarsPadding().padding(top = 58.dp, end = 16.dp).width(250.dp)
-                    .glass(backdrop, RoundedCornerShape(26.dp), tint = screenColor().copy(alpha = 0.72f))
-                    .padding(vertical = 8.dp),
-            ) {
-                if (menu == 1) listOf("Все объекты", "Фото", "Видео", "Избранное").forEachIndexed { i, name ->
-                    MenuRow(name, filter == i) { filter = i; menu = 0 }
-                } else {
-                    MenuRow("Крупнее", false) { columns = (columns - 1).coerceAtLeast(1) }
-                    MenuRow("Мельче", false) { columns = (columns + 1).coerceAtMost(7) }
-                    ThemeMode.entries.forEach { mode -> MenuRow(mode.title, theme == mode) { onTheme(mode); menu = 0 } }
-                }
+        // Последнее открытое меню помним, чтобы капля успела свернуться вместе с содержимым.
+        var shownMenu by remember { mutableIntStateOf(1) }
+        if (menu != 0) shownMenu = menu
+        DropMenu(menu != 0, anchor, backdrop, onDismiss = { menu = 0 }) {
+            if (shownMenu == 1) listOf("Все объекты", "Фото", "Видео", "Избранное").forEachIndexed { i, name ->
+                MenuRow(name, filter == i) { filter = i; menu = 0 }
+            } else {
+                MenuRow("Крупнее", false) { columns = (columns - 1).coerceAtLeast(1) }
+                MenuRow("Мельче", false) { columns = (columns + 1).coerceAtMost(7) }
+                ThemeMode.entries.forEach { mode -> MenuRow(mode.title, settings.theme == mode) { settings.theme = mode; menu = 0 } }
+                MenuRow("Настройки…", false) { menu = 0; onSettings() }
             }
         }
 
@@ -397,7 +448,7 @@ private fun Hero(cover: Media, shelf: Shelf, onPlay: () -> Unit, onClick: () -> 
                 Label("Объектов: ${shelf.items.size}", size = 14.sp, color = Color.White, weight = FontWeight.Medium)
             }
             Box(
-                Modifier.size(46.dp).background(Color.White.copy(alpha = 0.3f), RoundedCornerShape(50))
+                Modifier.size(46.dp).liquid().background(Color.White.copy(alpha = 0.3f), RoundedCornerShape(50))
                     .clickable(onClickLabel = "Слайд-шоу", onClick = onPlay),
                 contentAlignment = Alignment.Center,
             ) { Icon(Icons.Play, "Слайд-шоу", Color.White, 22.dp) }
@@ -479,10 +530,13 @@ private fun SectionTitle(text: String) {
 }
 
 @Composable
-private fun PillKey(icon: ImageVector, label: String, tint: Color, onClick: () -> Unit) {
-    Box(Modifier.size(44.dp).clickable(onClickLabel = label, onClick = onClick), contentAlignment = Alignment.Center) {
-        Icon(icon, label, tint, 22.dp)
-    }
+private fun PillKey(icon: ImageVector, label: String, tint: Color, onPlaced: (Rect) -> Unit, onClick: () -> Unit) {
+    var bounds by remember { mutableStateOf(Rect.Zero) }
+    Box(
+        Modifier.size(38.dp).onGloballyPositioned { bounds = it.boundsInRoot() }
+            .clickable(onClickLabel = label) { onPlaced(bounds); onClick() },
+        contentAlignment = Alignment.Center,
+    ) { Icon(icon, label, tint, 20.dp) }
 }
 
 @Composable
@@ -498,7 +552,6 @@ private fun MenuRow(text: String, checked: Boolean, onClick: () -> Unit) {
 
 @Composable
 private fun SelectedSheet(list: List<Media>, onDone: () -> Unit, onToggle: (Long) -> Unit, onClear: () -> Unit) {
-    val backdrop: Backdrop = rememberLayerBackdrop()
     Column(
         Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.45f))
             .pointerInput(Unit) { detectTapGestures {} }.statusBarsPadding().padding(top = 8.dp)
@@ -508,7 +561,7 @@ private fun SelectedSheet(list: List<Media>, onDone: () -> Unit, onToggle: (Long
             Box(Modifier.size(44.dp), contentAlignment = Alignment.Center) { Icon(Icons.Grid, null, contentColor()) }
             Label("Выбрано: ${list.size}", Modifier.weight(1f), weight = FontWeight.SemiBold, align = TextAlign.Center)
             Box(
-                Modifier.size(44.dp).background(Accent, RoundedCornerShape(50)).clickable(onClick = onDone),
+                Modifier.size(44.dp).liquid().background(Accent, RoundedCornerShape(50)).clickable(onClick = onDone),
                 contentAlignment = Alignment.Center,
             ) { Icon(Icons.Check, "Готово", Color.White) }
         }
@@ -518,7 +571,7 @@ private fun SelectedSheet(list: List<Media>, onDone: () -> Unit, onToggle: (Long
             }
         }
         Box(
-            Modifier.align(Alignment.CenterHorizontally).padding(12.dp)
+            Modifier.align(Alignment.CenterHorizontally).padding(12.dp).liquid()
                 .background(contentColor().copy(alpha = 0.08f), RoundedCornerShape(50))
                 .clickable(onClick = onClear).padding(22.dp, 13.dp),
         ) { Label("Снять выбор", weight = FontWeight.SemiBold) }

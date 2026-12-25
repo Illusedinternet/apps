@@ -12,8 +12,8 @@ android {
         applicationId = "com.liquid.gallery"
         minSdk = 30
         targetSdk = 37
-        versionCode = 1
-        versionName = "1.0"
+        versionCode = 2
+        versionName = "1.1"
     }
     buildTypes {
         release {
@@ -41,4 +41,5 @@ dependencies {
     implementation("androidx.media3:media3-transformer:$media3")
 
     implementation("com.microsoft.onnxruntime:onnxruntime-android:1.28.0")
+    testImplementation("junit:junit:4.13.2")
 }

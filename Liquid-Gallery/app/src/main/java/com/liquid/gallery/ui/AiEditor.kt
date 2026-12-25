@@ -87,6 +87,23 @@ fun AiEditor(uri: Uri, videoFrameMs: Long?, onClose: () -> Unit) {
     var prompt by remember { mutableStateOf("") }
     var key by remember { mutableStateOf(prefs.getString("pollinations", "").orEmpty()) }
 
+    var time by remember { mutableFloatStateOf(0f) }
+    var erasing by remember { mutableStateOf(false) }
+    var burstDots by remember { mutableStateOf(emptyList<Dot>()) }
+    var burst by remember { mutableFloatStateOf(1f) }
+    val liveDots = remember(strokes) { strokes.flatMap { dotsAlong(it.points, it.width) } }
+    val alive = strokes.isNotEmpty() || current != null || burstDots.isNotEmpty()
+    LaunchedEffect(alive) {
+        while (alive) withFrameNanos { time = (it % 1_000_000_000_000L) / 1e9f }
+    }
+    LaunchedEffect(burstDots) {
+        if (burstDots.isNotEmpty()) {
+            val start = withFrameNanos { it }
+            while (burst < 1f) withFrameNanos { burst = ((it - start) / 9e8f).coerceAtMost(1f) }
+            burstDots = emptyList()
+        }
+    }
+
     LaunchedEffect(uri) {
         image = withContext(Dispatchers.IO) {
             if (videoFrameMs != null) videoFrame(context, uri, videoFrameMs) else decodeImage(context, uri)
@@ -105,10 +122,13 @@ fun AiEditor(uri: Uri, videoFrameMs: Long?, onClose: () -> Unit) {
                 .onSuccess {
                     history = (history + source).takeLast(3)
                     image = it
+                    // Точки разлетаются с того места, где стирали.
+                    if (erasing) { burst = 0f; burstDots = liveDots }
                     strokes = emptyList()
                 }
                 .onFailure { toast(it.message ?: "Не получилось") }
             busy = null
+            erasing = false
         }
     }
 
@@ -164,12 +184,18 @@ fun AiEditor(uri: Uri, videoFrameMs: Long?, onClose: () -> Unit) {
                                 s.points.drop(1).forEach { val p = origin + it * k; lineTo(p.x, p.y) }
                             }
                             drawPath(
-                                path, Color(0xFFFF375F).copy(alpha = 0.55f),
+                                path, Accent.copy(alpha = if (erasing) 0.30f + 0.12f * kotlin.math.sin(time * 5f) else 0.36f),
                                 style = androidx.compose.ui.graphics.drawscope.Stroke(
                                     s.width * k, cap = StrokeCap.Round, join = androidx.compose.ui.graphics.StrokeJoin.Round,
                                 ),
                             )
                         }
+                        val unit = 1.dp.toPx()
+                        if (mode == 0) {
+                            drawDots(liveDots, origin, k, time, if (erasing) 1f else 0f, null, unit)
+                            current?.let { drawDots(dotsAlong(it.points, it.width), origin, k, time, 0f, null, unit) }
+                        }
+                        if (burstDots.isNotEmpty()) drawDots(burstDots, origin, k, time, 1f, burst, unit)
                     }
                 }
             }
@@ -190,9 +216,11 @@ fun AiEditor(uri: Uri, videoFrameMs: Long?, onClose: () -> Unit) {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     if (strokes.isNotEmpty()) Chip("Убрать мазок") { strokes = strokes.dropLast(1) }
                     Chip("Стереть", true) {
+                        if (busy != null) return@Chip
                         if (strokes.isEmpty()) toast("Сначала закрасьте объект")
                         else {
                             val mask = strokes
+                            erasing = true
                             run("Стираю на телефоне…\nЭто может занять до минуты") { source ->
                                 if (!Lama.isReady(context)) {
                                     Lama.download(context) { busy = "Скачиваю модель ИИ (93 МБ, один раз): $it%" }
@@ -216,6 +244,7 @@ fun AiEditor(uri: Uri, videoFrameMs: Long?, onClose: () -> Unit) {
                 }
             }
         },
+        dimBusy = !erasing,
     )
 }
 
