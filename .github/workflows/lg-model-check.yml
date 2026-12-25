@@ -23,7 +23,7 @@ jobs:
           cat > t.py <<'PY'
           import json, struct, numpy as np, onnxruntime as ort
           from PIL import Image, ImageDraw
-          from tokenizers import BertWordPieceTokenizer
+          from tokenizers.implementations import BertWordPieceTokenizer
           for f in ['text.onnx','vision.onnx','lama.onnx']:
               s=ort.InferenceSession(f); print(f,[(i.name,i.type,i.shape) for i in s.get_inputs()],[(o.name,o.shape) for o in s.get_outputs()])
           tok=BertWordPieceTokenizer('vocab.txt',lowercase=False,strip_accents=False)
