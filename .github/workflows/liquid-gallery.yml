@@ -19,7 +19,7 @@ jobs:
           java-version: 21
       - uses: gradle/actions/setup-gradle@v4
       - run: mkdir -p app/build && curl -sSfL -o app/build/vocab.txt https://huggingface.co/sentence-transformers/clip-ViT-B-32-multilingual-v1/resolve/58edf8cada9e398793dca955574a48cbb7f18be2/vocab.txt
-      - run: bash ./gradlew :app:testReleaseUnitTest :app:assembleRelease --stacktrace
+      - run: bash ./gradlew :app:testDebugUnitTest :app:assembleRelease --stacktrace
       - uses: actions/upload-artifact@v4
         with:
           name: LiquidGallery-apk
